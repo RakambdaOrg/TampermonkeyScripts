@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Telegram Birthdays
 // @namespace    fr.mrcraftcod
-// @version      0.7
+// @version      0.8
 // @description  Export the birthdays, usernames, profile pictures and stories of your Telegram contacts to a folder
 // @author       MrCraftCod
 // @match        https://web.telegram.org/k/*
@@ -19,7 +19,6 @@
     GM_registerMenuCommand('Export contacts birthdays', () => exportBirthdays(false));
     GM_registerMenuCommand('Export contacts birthdays (full refresh)', () => exportBirthdays(true));
     GM_registerMenuCommand('Stop export', () => stopRequested = true);
-    registerHistoryToggle();
 })();
 
 const DELAY_MS = 1000;
@@ -301,3 +300,6 @@ function createProgressBar(total){
 function toCsv(rows){
     return rows.map(row => row.map(v => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\n');
 }
+
+// After the const declarations above: calling it from the top block hits their temporal dead zone
+registerHistoryToggle();
