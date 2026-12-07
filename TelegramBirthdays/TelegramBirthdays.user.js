@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Telegram Birthdays
 // @namespace    fr.mrcraftcod
-// @version      0.6
+// @version      0.7
 // @description  Export the birthdays, usernames, profile pictures and stories of your Telegram contacts to a folder
 // @author       MrCraftCod
 // @match        https://web.telegram.org/k/*
@@ -19,13 +19,25 @@
     GM_registerMenuCommand('Export contacts birthdays', () => exportBirthdays(false));
     GM_registerMenuCommand('Export contacts birthdays (full refresh)', () => exportBirthdays(true));
     GM_registerMenuCommand('Stop export', () => stopRequested = true);
+    registerHistoryToggle();
 })();
 
 const DELAY_MS = 1000;
 // What was exported for each contact, keyed by user id: {birthday, photoId, storiesMaxId}.
 // Kept across runs so contacts whose profile photo and stories did not change are skipped.
 const STATE_KEY = 'contacts';
+// When off, only the current profile picture, the active stories and the birthday are exported
+const HISTORY_KEY = 'history';
 let stopRequested = false;
+
+function registerHistoryToggle(){
+    const history = GM_getValue(HISTORY_KEY, true);
+    // Registering again with the same id updates the menu caption
+    GM_registerMenuCommand(`Past data (all profile pictures, pinned stories): ${history ? 'ON' : 'OFF'}`, () => {
+        GM_setValue(HISTORY_KEY, !history);
+        registerHistoryToggle();
+    }, {id: 'toggleHistory', autoClose: false});
+}
 
 function sleep(ms){
     return new Promise(resolve => setTimeout(resolve, ms));
@@ -67,6 +79,7 @@ async function exportBirthdays(refresh){
     // Previous versions only kept an unfinished run's progress, in another format
     GM_deleteValue('progress');
     const state = GM_getValue(STATE_KEY, {});
+    const history = GM_getValue(HISTORY_KEY, true);
     // The contact list is a single call and already holds names, phones, usernames and the ids of the current photo and latest story
     const contacts = await invoke('contacts.getContacts', {hash: '0'});
     const users = contacts.users.filter(u => u._ === 'user');
@@ -79,13 +92,14 @@ async function exportBirthdays(refresh){
             const known = state[user.id];
             const photoId = user.photo && user.photo.photo_id ? String(user.photo.photo_id) : null;
             const storiesMaxId = user.stories_max_id && user.stories_max_id.max_id || 0;
-            if(!refresh && known && known.photoId === photoId && known.storiesMaxId === storiesMaxId)
+            // A contact exported without past data is fetched again once past data is enabled
+            if(!refresh && known && known.photoId === photoId && known.storiesMaxId === storiesMaxId && (known.history || !history))
                 continue;
             const inputUser = {_: 'inputUser', user_id: user.id, access_hash: user.access_hash};
             const full = await invoke('users.getFullUser', {id: inputUser});
             const userFolder = await getUserFolder(folder, user);
-            const failures = await exportProfilePhotos(userFolder, inputUser)
-                + await exportStories(userFolder, {_: 'inputPeerUser', user_id: user.id, access_hash: user.access_hash});
+            const failures = await exportProfilePhotos(userFolder, inputUser, history)
+                + await exportStories(userFolder, {_: 'inputPeerUser', user_id: user.id, access_hash: user.access_hash}, history);
             const birthday = full.full_user.birthday;
             // A contact with failed files is not saved, so the next run retries the missing files
             if(!failures){
@@ -93,6 +107,7 @@ async function exportBirthdays(refresh){
                     birthday: birthday ? [birthday.year, birthday.month, birthday.day].filter(Boolean).map(n => String(n).padStart(2, '0')).join('-') : '',
                     photoId,
                     storiesMaxId,
+                    history,
                 };
                 GM_setValue(STATE_KEY, state);
             }
@@ -120,22 +135,22 @@ async function exportBirthdays(refresh){
     }
 }
 
-async function exportProfilePhotos(folder, inputUser){
+async function exportProfilePhotos(folder, inputUser, history){
     let failures = 0;
     for(let offset = 0; ;){
-        const page = await invoke('photos.getUserPhotos', {user_id: inputUser, offset, limit: 100, max_id: '0'});
+        const page = await invoke('photos.getUserPhotos', {user_id: inputUser, offset, limit: history ? 100 : 1, max_id: '0'});
         for(const photo of page.photos)
             failures += await savePhoto(folder, `profile_${photo.date}_${photo.id}`, photo);
         offset += page.photos.length;
-        if(!page.photos.length || page._ === 'photos.photos' || offset >= page.count)
+        if(!history || !page.photos.length || page._ === 'photos.photos' || offset >= page.count)
             return failures;
     }
 }
 
-async function exportStories(folder, inputPeer){
+async function exportStories(folder, inputPeer, history){
     const active = await invoke('stories.getPeerStories', {peer: inputPeer});
     const stories = [...active.stories.stories];
-    for(let offsetId = 0; ;){
+    for(let offsetId = 0; history;){
         const page = await invoke('stories.getPinnedStories', {peer: inputPeer, offset_id: offsetId, limit: 100});
         stories.push(...page.stories);
         const lastId = page.stories.length ? page.stories[page.stories.length - 1].id : offsetId;
