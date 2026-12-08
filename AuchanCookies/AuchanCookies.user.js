@@ -1,10 +1,11 @@
 // ==UserScript==
 // @name         Auchan Cookies
 // @namespace    fr.mrcraftcod
-// @version      1.1
-// @description  Copy the cookies of your Auchan session as the cookie file of the HomeTasks activateAuchanVouchers task (full export with Tampermonkey, Keycloak cookies only with Violentmonkey)
+// @version      1.2
+// @description  Copy the cookies of your Auchan session as the cookie file of the HomeTasks activateAuchanVouchers task
 // @author       MrCraftCod
 // @match        https://compte.auchan.fr/auth/realms/auchan.fr/*
+// @match        https://www.auchan.fr/*
 // @grant        GM_registerMenuCommand
 // @grant        GM_setClipboard
 // @grant        GM_cookie
@@ -24,18 +25,18 @@ function listCookies(url){
 }
 
 async function copyCookieFile(){
-    // Tampermonkey only (needs Settings > Security > Allow scripts to access cookies: All): reads HttpOnly cookies too
+    // GM_cookie only reads the cookies of the URLs the script matches (see @match), HttpOnly ones included; Tampermonkey also needs Settings > Security > Allow scripts to access cookies: All
     if(typeof GM_cookie !== 'undefined'){
         const cookies = (await Promise.all(COOKIE_URLS.map(listCookies))).flat();
         if(!cookies.some(c => c.name === 'KEYCLOAK_IDENTITY') || !cookies.some(c => c.name === 'KEYCLOAK_SESSION')){
-            alert('Missing KEYCLOAK_IDENTITY or KEYCLOAK_SESSION: sign in on auchan.fr with "Se souvenir de moi" first, and allow cookie access "All" in Tampermonkey');
+            alert('Missing KEYCLOAK_IDENTITY or KEYCLOAK_SESSION: sign in on auchan.fr with "Se souvenir de moi" first, and allow cookie access "All" if your extension asks');
             return;
         }
         GM_setClipboard(JSON.stringify(cookies, null, 2), 'text');
         alert(`${cookies.length} cookies copied, save them as the cookieFile of activateAuchanVouchers`);
         return;
     }
-    // KEYCLOAK_IDENTITY is HttpOnly: Violentmonkey has no API to read it, so it is pasted from the browser's cookie list
+    // KEYCLOAK_IDENTITY is HttpOnly: without GM_cookie nothing can read it, so it is pasted from the browser's cookie list
     const identity = prompt('KEYCLOAK_IDENTITY value (DevTools > Application/Storage > Cookies > https://compte.auchan.fr)');
     const session = document.cookie.split('; ').find(c => c.startsWith('KEYCLOAK_SESSION='))?.slice('KEYCLOAK_SESSION='.length);
     if(!identity || !session){
