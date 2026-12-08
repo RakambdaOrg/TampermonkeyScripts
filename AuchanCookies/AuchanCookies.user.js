@@ -1,12 +1,13 @@
 // ==UserScript==
 // @name         Auchan Cookies
 // @namespace    fr.mrcraftcod
-// @version      1.0
-// @description  Copy the Keycloak cookies of your Auchan session as the cookie file of the HomeTasks activateAuchanVouchers task
+// @version      1.1
+// @description  Copy the cookies of your Auchan session as the cookie file of the HomeTasks activateAuchanVouchers task (full export with Tampermonkey, Keycloak cookies only with Violentmonkey)
 // @author       MrCraftCod
 // @match        https://compte.auchan.fr/auth/realms/auchan.fr/*
 // @grant        GM_registerMenuCommand
 // @grant        GM_setClipboard
+// @grant        GM_cookie
 // @updateURL    https://raw.githubusercontent.com/RakambdaOrg/TampermonkeyScripts/master/AuchanCookies/AuchanCookies.user.js
 // @downloadURL  https://raw.githubusercontent.com/RakambdaOrg/TampermonkeyScripts/master/AuchanCookies/AuchanCookies.user.js
 // ==/UserScript==
@@ -16,7 +17,24 @@
     GM_registerMenuCommand('Copy Auchan cookie file', copyCookieFile);
 })();
 
-function copyCookieFile(){
+const COOKIE_URLS = ['https://compte.auchan.fr/auth/realms/auchan.fr/', 'https://www.auchan.fr/'];
+
+function listCookies(url){
+    return new Promise((resolve, reject) => GM_cookie.list({url}, (cookies, error) => error ? reject(error) : resolve(cookies)));
+}
+
+async function copyCookieFile(){
+    // Tampermonkey only (needs Settings > Security > Allow scripts to access cookies: All): reads HttpOnly cookies too
+    if(typeof GM_cookie !== 'undefined'){
+        const cookies = (await Promise.all(COOKIE_URLS.map(listCookies))).flat();
+        if(!cookies.some(c => c.name === 'KEYCLOAK_IDENTITY') || !cookies.some(c => c.name === 'KEYCLOAK_SESSION')){
+            alert('Missing KEYCLOAK_IDENTITY or KEYCLOAK_SESSION: sign in on auchan.fr with "Se souvenir de moi" first, and allow cookie access "All" in Tampermonkey');
+            return;
+        }
+        GM_setClipboard(JSON.stringify(cookies, null, 2), 'text');
+        alert(`${cookies.length} cookies copied, save them as the cookieFile of activateAuchanVouchers`);
+        return;
+    }
     // KEYCLOAK_IDENTITY is HttpOnly: Violentmonkey has no API to read it, so it is pasted from the browser's cookie list
     const identity = prompt('KEYCLOAK_IDENTITY value (DevTools > Application/Storage > Cookies > https://compte.auchan.fr)');
     const session = document.cookie.split('; ').find(c => c.startsWith('KEYCLOAK_SESSION='))?.slice('KEYCLOAK_SESSION='.length);
